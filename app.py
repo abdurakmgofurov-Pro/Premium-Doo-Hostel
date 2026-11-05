@@ -151,7 +151,6 @@ STATE = {
     "status": "loading",   # loading | ok | error
     "error": None,
     "data": None,           # aggregate_bookings() natijasi
-    "excel_path": None,
     "last_attempt": None,
     "last_success": None,
     "progress": None,
@@ -228,21 +227,15 @@ def refresh_once():
         log(f"{len(ok_updated)} ta bron yangilandi/qo'shildi, jami keshda: {len(bookings)} ta")
 
         agg = aggregate_bookings(bookings)
-
-        output_dir = BASE_DIR / cfg.get("output_dir", "reports")
-        output_dir.mkdir(parents=True, exist_ok=True)
-        out_path = output_dir / f"Moliyaviy_hisobot_{datetime.now():%Y-%m-%d_%H%M}.xlsx"
-        manual = db.summarize_transactions()
-        build_excel_report(agg, manual, out_path, DEFAULT_LANG)
+        del bookings
 
         with STATE_LOCK:
             STATE["status"] = "ok"
             STATE["error"] = None
             STATE["data"] = agg
-            STATE["excel_path"] = str(out_path)
             STATE["last_success"] = datetime.now().isoformat(timespec="seconds")
             STATE["progress"] = None
-        log(f"Yangilandi: {agg['total_bookings']} bron, Excel: {out_path.name}")
+        log(f"Yangilandi: {agg['total_bookings']} bron")
     except Exception:
         err = traceback.format_exc()
         log("YANGILASH XATOSI:\n" + err)
