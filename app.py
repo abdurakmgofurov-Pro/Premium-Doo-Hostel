@@ -180,6 +180,49 @@ def load_config():
     return cfg
 
 
+# ---- Kunlik Excel hisobot (avtomatik) ----
+# Har kuni BITTA fayl: reports/Moliyaviy_hisobot_YYYY-MM-DD.xlsx.
+# * Kun davomida eng ko'pi bilan `daily_report_minutes` (standart 60) daqiqada bir marta
+#   qayta tuziladi -- har 10 daqiqalik yangilanishda emas (ortiqcha CPU/xotira sarfi yo'q).
+# * Avval vaqtinchalik faylga yoziladi, keyin almashtiriladi: yarim yozilgan fayl ko'rinmaydi.
+# * Kunlik fayllar o'chirilmaydi (~0.3 MB/kun); kerak bo'lsa config.json -> "daily_report_keep_days": N;
+#   yuklab olish tugmalari qoldirgan bir martalik fayllar 1 kundan keyin o'chiriladi.
+# Shu bilan avvalgi muammo (har yangilanishda yangi fayl, 3277 fayl / ~650 MB) qaytmaydi.
+# O'chirish: config.json -> "daily_report_enabled": false
+_DAILY_REPORT_RE = re.compile(r"^Moliyaviy_hisobot_\d{4}-\d{2}-\d{2}\.xlsx$")
+
+
+def save_daily_report(agg, cfg):
+    if not cfg.get("daily_report_enabled", True):
+        return
+    out_dir = BASE_DIR / cfg.get("output_dir", "reports")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"Moliyaviy_hisobot_{datetime.now():%Y-%m-%d}.xlsx"
+    min_age = int(cfg.get("daily_report_minutes", 60)) * 60
+    if not out_path.exists() or time.time() - out_path.stat().st_mtime >= min_age:
+        tmp_path = out_path.with_name(out_path.stem + ".tmp.xlsx")
+        build_excel_report(agg, db.summarize_transactions(), tmp_path, DEFAULT_LANG)
+        tmp_path.replace(out_path)
+        log(f"Kunlik Excel hisobot yozildi: {out_path.name}")
+    _cleanup_reports(out_dir, int(cfg.get("daily_report_keep_days", 0)))
+
+
+def _cleanup_reports(out_dir, keep_days):
+    now = time.time()
+    for p in out_dir.glob("*.xlsx"):
+        try:
+            if _DAILY_REPORT_RE.match(p.name):
+                if keep_days <= 0:
+                    continue
+                limit = keep_days * 86400
+            else:
+                limit = 86400
+            if now - p.stat().st_mtime > limit:
+                p.unlink()
+        except OSError:
+            pass
+
+
 def refresh_once():
     cfg = load_config()
     with STATE_LOCK:
@@ -236,6 +279,11 @@ def refresh_once():
             STATE["last_success"] = datetime.now().isoformat(timespec="seconds")
             STATE["progress"] = None
         log(f"Yangilandi: {agg['total_bookings']} bron")
+        # Kunlik Excel hisobot xatosi asosiy yangilanishni buzmasligi kerak.
+        try:
+            save_daily_report(agg, cfg)
+        except Exception:
+            log("KUNLIK EXCEL XATOSI:\n" + traceback.format_exc())
     except Exception:
         err = traceback.format_exc()
         log("YANGILASH XATOSI:\n" + err)
